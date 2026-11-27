@@ -169,7 +169,7 @@ This file is the current engineering contract. README and `docs/` describe curre
 ## Verification
 
 ```sh
-scripts/check            # fmt, file-size, folder-shape, metadata, clippy, tests, audit, CA roots, replay, config, website
+scripts/check            # fmt, file-size, folder-shape, metadata, clippy, other-arch check, tests, audit, CA roots, replay, config, website
 scripts/check --no-web   # the same without the website
 ```
 

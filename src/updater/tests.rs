@@ -112,7 +112,7 @@ fn manifest(channel: &str, version: &str, url: &str) -> String {
             "version": version,
             "rollout_percent": 100,
             "targets": {
-                "macos-arm64": { "url": url, "size": 13887717, "sha256": "c".repeat(64) }
+                (TARGET): { "url": url, "size": 13887717, "sha256": "c".repeat(64) }
             },
             "distributions": [{ "kind": "direct" }],
             "revoked_versions": []
@@ -167,6 +167,30 @@ fn the_running_build_is_known_by_its_receipt_else_its_version() {
         decide(&dev, &install("0.3.2", None)),
         Decision::Reject {
             reason: "wrong_channel"
+        }
+    ));
+}
+
+#[test]
+fn a_release_without_this_architectures_build_installs_nothing() {
+    // An Intel build never takes the Apple silicon zip, nor the reverse.
+    let other = if TARGET == "macos-arm64" {
+        "macos-x64"
+    } else {
+        "macos-arm64"
+    };
+    let files = format!("/release/spaceman/files/{}/Spaceman.zip", "c".repeat(64));
+    let only_other = manifest("stable", "0.3.2", &files).replace(TARGET, other);
+    assert!(matches!(
+        protocol::decide(
+            APP,
+            ARTIFACT,
+            "stable",
+            &only_other,
+            &install("0.3.1", None)
+        ),
+        Decision::None {
+            reason: "no_target"
         }
     ));
 }

@@ -161,22 +161,31 @@ jobs:
           done
           test "$status" = 200
 
-          headers=$(curl --silent --show-error --max-time 20 --dump-header - --output /dev/null "$base/download/macos-arm64")
-          dl_status=$(printf '%s\n' "$headers" | awk 'NR==1 { print $2 }')
-          location=$(printf '%s\n' "$headers" | awk 'tolower($1) == "location:" { sub(/\r$/, "", $2); print $2; exit }')
-          echo "download/macos-arm64 -> $dl_status $location"
-          [ "$dl_status" = 302 ] || { echo "::error::Expected 302 from $base/download/macos-arm64, got $dl_status"; exit 1; }
-          [[ "$location" =~ ^https://anoma\.ly/release/spaceman/desktop/(stable|dev)/macos-arm64$ ]] || {
-            echo "::error::Unexpected redirect target: $location"
-            exit 1
-          }
+          for target in macos-arm64 macos-x64; do
+            headers=$(curl --silent --show-error --max-time 20 --dump-header - --output /dev/null "$base/download/$target")
+            dl_status=$(printf '%s\n' "$headers" | awk 'NR==1 { print $2 }')
+            # A 404 is right only while the stable release has no such build (one from before
+            # the Intel build).
+            if [ "$dl_status" = 404 ] && curl --fail --silent --show-error --max-time 20 https://anoma.ly/release/spaceman/desktop/stable.json |
+              jq -e --arg target "$target" '.release.targets[$target] == null' > /dev/null; then
+              echo "::notice::The stable release has no $target build yet."
+              continue
+            fi
+            location=$(printf '%s\n' "$headers" | awk 'tolower($1) == "location:" { sub(/\r$/, "", $2); print $2; exit }')
+            echo "download/$target -> $dl_status $location"
+            [ "$dl_status" = 302 ] || { echo "::error::Expected 302 from $base/download/$target, got $dl_status"; exit 1; }
+            [[ "$location" =~ ^https://anoma\.ly/release/spaceman/desktop/(stable|dev)/$target$ ]] || {
+              echo "::error::Unexpected redirect target: $location"
+              exit 1
+            }
 
-          sha_body=$(curl --fail --silent --show-error --max-time 20 "$base/download/macos-arm64.sha256")
-          echo "download/macos-arm64.sha256 -> $sha_body"
-          [[ "$sha_body" =~ ^[0-9a-f]{64}[[:space:]]+Spaceman\.zip$ ]] || {
-            echo "::error::Unexpected sha256 response: $sha_body"
-            exit 1
-          }
+            sha_body=$(curl --fail --silent --show-error --max-time 20 "$base/download/$target.sha256")
+            echo "download/$target.sha256 -> $sha_body"
+            [[ "$sha_body" =~ ^[0-9a-f]{64}[[:space:]]+Spaceman\.zip$ ]] || {
+              echo "::error::Unexpected sha256 response: $sha_body"
+              exit 1
+            }
+          done
 
           for asset in og-image.png llms.txt skill.md; do
             code=$(curl --silent --max-time 20 --output /dev/null --write-out '%{http_code}' "$base/$asset")

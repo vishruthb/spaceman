@@ -2,7 +2,9 @@
 
 Spaceman is an experimental public preview, not a broadly qualified release.
 
-- The downloadable preview is currently arm64-only; x86_64 and universal packaging are not validated.
+- The downloadable preview is one arm64 build and one x86_64 build. The x86_64 build is cross-compiled
+  and checked in CI on Apple silicon, with no validation matrix on Intel hardware; there is no
+  universal build.
 - The declared macOS 14 minimum lacks a documented validation matrix across supported macOS releases.
 - Clean-machine install, permission, upgrade, recovery, and uninstall have not been release-qualified.
 - The app depends on private `_AXUIElementGetWindow` behavior and cannot target the Mac App Store.

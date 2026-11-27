@@ -40,23 +40,28 @@ every push publishes the dev channel, and a dispatch picks a channel:
 Its jobs:
 
 - **build-macos** (`macos-26`, no secrets): `SPACEMAN_RELEASE_UNSIGNED=1 scripts/build-app.sh`
-  with `SPACEMAN_RELEASE_CHANNEL` and `SPACEMAN_RELEASE_VERSION`, zipped and uploaded with a
+  with `SPACEMAN_RELEASE_CHANNEL` and `SPACEMAN_RELEASE_VERSION`, once per architecture
+  (`SPACEMAN_BUILD_ARCH=arm64`, then `x86_64`, cross-compiled on the Apple silicon runner), zipped as `macos-arm64.zip` and `macos-x64.zip` and uploaded with a
   `SHA256SUMS` whose digest the job reports. Building unsigned also stamps
   `SPACEMAN_RELEASE_BUILD=1` into the binaries, which turns the in-app updater on; every other build
   is a source build that never checks.
 - **sign-macos** (environment `release`): checks out only `.github/release/`, assumes
   `role/github/spaceman-release` through GitHub OIDC, reads `shared/APPLE_SIGNING_CERTIFICATE` and
   `shared/APPLE_NOTARY_KEY` from AWS Secrets Manager in one step, and with the environment's
-  `APPLE_NOTARY_KEY_ID` and `APPLE_NOTARY_ISSUER_ID` signs inside-out, notarizes, staples and writes
-  `Spaceman-<version>-macos-arm64.zip` and its `.sha256`. Every Mach-O in the bundle must be one it
-  signs.
-- **verify-macos** (no secrets): `scripts/validate-release.sh` on the signed app and zip, the team ID
-  and designated requirement, Gatekeeper's `Notarized Developer ID`, and a run of the signed CLI.
-- **publish** (environment `release`): publishes the zip as target `macos-arm64` (file
-  `Spaceman.zip`) through the vendored release client, which checks the served bytes.
+  `APPLE_NOTARY_KEY_ID` and `APPLE_NOTARY_ISSUER_ID` signs each bundle inside-out (the CLI, then the
+  agent, then the bundle), notarizes, staples and writes `Spaceman-<version>-macos-arm64.zip` and
+  `Spaceman-<version>-macos-x64.zip` with their `.sha256`. Every Mach-O in a bundle must be one it
+  signs, and of that bundle's architecture.
+- **verify-macos** (no secrets): for each architecture, `scripts/validate-release.sh` on the signed
+  app and zip, the team ID and designated requirement, Gatekeeper's `Notarized Developer ID`, and a
+  run of the signed CLI (the Intel one under Rosetta, which the job installs if the runner lacks
+  it).
+- **publish** (environment `release`): publishes the zips as targets `macos-arm64` and `macos-x64`
+  (each as file `Spaceman.zip`) through the vendored release client, which checks the served bytes.
 - **tag**: `v<version>` on the released commit, only after publishing.
 - **homebrew-stage** (`macos-26`, no secrets, `stable` only): fetches the published stable
-  manifest, renders `packaging/homebrew/spaceman.rb` via `scripts/release-homebrew.sh`, verifies it
+  manifest, renders `packaging/homebrew/spaceman.rb` (an `on_arm` and an `on_intel` download) via
+  `scripts/release-homebrew.sh`, verifies it
   with `brew style` and `brew audit --cask --strict --online`, and uploads the cask with a digest.
 - **homebrew** (environment `release`, `stable` only): checks out only `.github/release/`, verifies
   the staged cask digest, reads `shared/HOMEBREW_TAP_DEPLOY_KEY` via `role/github/spaceman-release`,
@@ -73,8 +78,8 @@ every change under `.github/` need Dax's review.
 A release build checks `https://anoma.ly/release/spaceman/desktop/<channel>.json` 10 seconds after
 launch, then hourly (every 15 minutes on dev) and on `Check for Updates...`. The channel is
 `[settings] update_channel` (`stable` by default, or `dev`), picked in `Settings > General > Updates`.
-When the channel's current release isn't the running build, it downloads the `macos-arm64` target
-(only from `https://anoma.ly/release/spaceman/files/`, no redirects), checks its size and SHA-256
+When the channel's current release isn't the running build, it downloads its own architecture's
+target, `macos-arm64` or `macos-x64` (only from `https://anoma.ly/release/spaceman/files/`, no redirects), checks its size and SHA-256
 against the manifest, unpacks it beside the installed bundle as `.Spaceman-update-<version>-<sha>`,
 and requires exactly `Spaceman.app`, bundle ID `anomaly.spaceman`, `codesign --verify --deep --strict`
 against `app/update-requirement.txt` (Anomaly's Developer ID, notarized) and `TeamIdentifier=5NZ4Q7NXJ4`.
@@ -115,7 +120,7 @@ the released commit:
 ```
 
 `prepare` requires the stable channel's current release to be this version, downloads its
-`macos-arm64` zip, checks its size and SHA-256 against the manifest, runs
+`macos-arm64` zip (every Sparkle build is Apple silicon), checks its size and SHA-256 against the manifest, runs
 `scripts/validate-release.sh` and the team check, and signs a local appcast with the Ed25519 key in
 Keychain (service `https://sparkle-project.org`, account `ed25519`). It refuses a `CFBundleVersion`
 that isn't newer than the published feed's. It never builds or signs the app, so R2 serves the exact
@@ -138,11 +143,17 @@ SPACEMAN_CODESIGN_IDENTITY="Developer ID Application: Example (TEAMID)" \
 codesign --verify --deep --strict target/Spaceman.app
 ```
 
+The script builds for the host's architecture, Apple silicon or Intel;
+`SPACEMAN_BUILD_ARCH=arm64` or `x86_64` builds the other one (`rust-toolchain.toml` installs both
+targets). For a local build without a Developer ID, `SPACEMAN_CODESIGN_IDENTITY=-` signs
+ad hoc and an `Apple Development: ...` identity is accepted too. Neither can be notarized.
+
 Do not publish `target/Spaceman.app` as a release based only on those commands.
 
 ## Remaining Qualification Gaps
 
-- Decide and validate supported architectures, including universal packaging if promised.
+- Validate the x86_64 build on Intel hardware (it is cross-compiled and checked on Apple silicon
+  only), and decide on universal packaging if promised.
 - Validate the declared minimum macOS version and a current macOS version.
 - Test first install, Accessibility onboarding, launch-at-login registration and relaunch, shortcuts,
   displays, upgrade, crash recovery, pause/quit restoration, and uninstall on a clean machine.

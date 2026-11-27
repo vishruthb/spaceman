@@ -1,8 +1,9 @@
 name: Release
 
-# Builds, signs, notarizes and publishes Spaceman for Apple silicon from one
-# exact commit of dev to Anomaly's release service
-# (https://anoma.ly/release/spaceman), split the way Hex's release is:
+# Builds, signs, notarizes and publishes Spaceman for Apple silicon
+# (macos-arm64) and Intel (macos-x64) from one exact commit of dev to Anomaly's
+# release service (https://anoma.ly/release/spaceman), split the way Hex's
+# release is:
 #
 # - build-macos, verify-macos and homebrew-stage run repository code (cargo,
 #   actool, the app's CLI, brew). They have no environment, no secrets and no
@@ -99,8 +100,9 @@ jobs:
 
   # ---- Build: repository code; no environment, secrets or id-token ----------
 
-  # Spaceman.app, unsigned; sign-macos signs it with the Developer ID. Xcode 26
-  # (macos-26) compiles app/AppIcon.icon.
+  # Spaceman.app for each architecture, unsigned; sign-macos signs them with
+  # the Developer ID. Xcode 26 (macos-26) compiles app/AppIcon.icon. The runner
+  # is Apple silicon, so the Intel bundle is cross-compiled.
   build-macos:
     needs: plan
     runs-on: macos-26
@@ -115,21 +117,25 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: 1.100.0
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
       - name: Build Spaceman.app
         env:
           SPACEMAN_RELEASE_UNSIGNED: "1"
           SPACEMAN_RELEASE_CHANNEL: ${{ needs.plan.outputs.release-channel }}
           SPACEMAN_RELEASE_VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          bundle=$(scripts/build-app.sh | tail -n 1)
-          [ "$bundle" = "$PWD/target/Spaceman.app" ] || { echo "::error::build-app.sh made $bundle."; exit 1; }
+          . .github/release/lib.sh
           scripts/validate-release.sh --metadata-only
           mkdir -p "$RUNNER_TEMP/macos"
-          /usr/bin/ditto -c -k --keepParent "$bundle" "$RUNNER_TEMP/macos/Spaceman.app.zip"
+          for target in "${macos_targets[@]}"; do
+            bundle=$(SPACEMAN_BUILD_ARCH=$(macos_arch "$target") scripts/build-app.sh | tail -n 1)
+            [ "$bundle" = "$PWD/target/Spaceman.app" ] || { echo "::error::build-app.sh made $bundle."; exit 1; }
+            /usr/bin/ditto -c -k --keepParent "$bundle" "$RUNNER_TEMP/macos/$target.zip"
+          done
       - id: upload
         uses: ./.github/release/upload
         with:
-          name: build-macos-arm64
+          name: build-macos
           path: ${{ runner.temp }}/macos
 
   # ---- Sign: release environment; only .github/release/ is checked out -------
@@ -137,7 +143,8 @@ jobs:
   sign-macos:
     needs: [plan, build-macos]
     runs-on: macos-26
-    timeout-minutes: 90
+    # Two notarizations, one after the other.
+    timeout-minutes: 120
     environment: release
     permissions:
       contents: read
@@ -166,8 +173,8 @@ jobs:
       - name: Download
         uses: ./.github/release/download
         with:
-          pattern: build-macos-arm64
-          digests: build-macos-arm64=${{ needs.build-macos.outputs.digest }}
+          pattern: build-macos
+          digests: build-macos=${{ needs.build-macos.outputs.digest }}
       # AWS credentials only as this action's step outputs (never in the job's
       # environment), for the one step below that reads the secrets.
       - &aws-credentials
@@ -195,7 +202,11 @@ jobs:
         env:
           SPACEMAN_NOTARY_KEY_ID: ${{ vars.APPLE_NOTARY_KEY_ID }}
           SPACEMAN_NOTARY_ISSUER: ${{ vars.APPLE_NOTARY_ISSUER_ID }}
-        run: bash .github/release/sign-macos.sh "$RUNNER_TEMP/in/build-macos-arm64/Spaceman.app.zip" "$RUNNER_TEMP/out"
+        run: |
+          . .github/release/lib.sh
+          for target in "${macos_targets[@]}"; do
+            bash .github/release/sign-macos.sh "$target" "$RUNNER_TEMP/in/build-macos/$target.zip" "$RUNNER_TEMP/out"
+          done
       - name: Remove the credentials
         if: always()
         run: |
@@ -209,8 +220,9 @@ jobs:
 
   # ---- Verify: repository code on the signed files; no secrets ----------------
 
-  # What Gatekeeper and Sparkle check, the same release validation the release
-  # Mac runs, and a launch of the signed CLI.
+  # For each architecture: what Gatekeeper and Sparkle check, the same release
+  # validation the release Mac runs, and a launch of the signed CLI. The runner
+  # is Apple silicon, so the Intel CLI runs under Rosetta.
   verify-macos:
     needs: [plan, sign-macos]
     runs-on: macos-26
@@ -226,22 +238,27 @@ jobs:
         with:
           pattern: sign-macos
           digests: sign-macos=${{ needs.sign-macos.outputs.digest }}
-      - name: Check the signed app
+      - name: Install Rosetta
+        run: arch -x86_64 /usr/bin/true 2> /dev/null || sudo softwareupdate --install-rosetta --agree-to-license
+      - name: Check the signed apps
         run: |
+          . .github/release/lib.sh
           dir="$RUNNER_TEMP/in/sign-macos"
-          zip="Spaceman-$SPACEMAN_VERSION-macos-arm64.zip"
-          (cd "$dir" && shasum -a 256 -c "$zip.sha256")
-          check=$(mktemp -d)
-          ditto -x -k "$dir/$zip" "$check"
-          app="$check/Spaceman.app"
-          SPACEMAN_RELEASE_ARCH=arm64 scripts/validate-release.sh "$app" "$dir/$zip"
-          details=$(codesign --display --verbose=4 "$app" 2>&1)
-          grep -qx "TeamIdentifier=$SPACEMAN_TEAM_ID" <<< "$details" || { echo "::error::Not signed by team $SPACEMAN_TEAM_ID."; exit 1; }
-          codesign --verify --deep --strict -R="anchor apple generic and certificate leaf[subject.OU] = \"$SPACEMAN_TEAM_ID\" and identifier \"anomaly.spaceman\"" "$app"
-          spctl --assess --type execute --verbose=2 "$app" 2>&1 | tee "$check/spctl.txt"
-          grep -q 'source=Notarized Developer ID' "$check/spctl.txt" || { echo "::error::Gatekeeper does not see a notarized Developer ID app."; exit 1; }
-          "$app/Contents/MacOS/spaceman" config-check config.example.toml
-          codesign -dv "$app" 2>&1 | grep -E '^(Identifier|TeamIdentifier|Authority=Developer)' >> "$GITHUB_STEP_SUMMARY"
+          for target in "${macos_targets[@]}"; do
+            zip="Spaceman-$SPACEMAN_VERSION-$target.zip"
+            (cd "$dir" && shasum -a 256 -c "$zip.sha256")
+            check=$(mktemp -d)
+            ditto -x -k "$dir/$zip" "$check"
+            app="$check/Spaceman.app"
+            SPACEMAN_RELEASE_ARCH=$(macos_arch "$target") scripts/validate-release.sh "$app" "$dir/$zip"
+            details=$(codesign --display --verbose=4 "$app" 2>&1)
+            grep -qx "TeamIdentifier=$SPACEMAN_TEAM_ID" <<< "$details" || { echo "::error::$target is not signed by team $SPACEMAN_TEAM_ID."; exit 1; }
+            codesign --verify --deep --strict -R="anchor apple generic and certificate leaf[subject.OU] = \"$SPACEMAN_TEAM_ID\" and identifier \"anomaly.spaceman\"" "$app"
+            spctl --assess --type execute --verbose=2 "$app" 2>&1 | tee "$check/spctl.txt"
+            grep -q 'source=Notarized Developer ID' "$check/spctl.txt" || { echo "::error::Gatekeeper does not see a notarized Developer ID app for $target."; exit 1; }
+            "$app/Contents/MacOS/spaceman" config-check config.example.toml
+            { echo "#### $target"; codesign -dv "$app" 2>&1 | grep -E '^(Identifier|TeamIdentifier|Authority=Developer)'; } >> "$GITHUB_STEP_SUMMARY"
+          done
 
   # ---- Publish: release environment; only .github/release/ is checked out ----
 
@@ -303,7 +320,7 @@ jobs:
           SPACEMAN_RELEASE_TAG_TEST: ${{ needs.plan.outputs.channel == 'check' && '1' || '' }}
         run: bash .github/release/tag-release.sh
 
-  # Renders the cask from the published zip and checks it with brew, without
+  # Renders the cask from the published zips and checks it with brew, without
   # secrets.
   homebrew-stage:
     name: Homebrew cask
@@ -322,19 +339,11 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Render the cask from the published zip
+      - name: Render the cask from the published zips
         run: |
           curl -fsS "$RELEASE/spaceman/desktop/$RELEASE_CHANNEL.json" -o "$RUNNER_TEMP/manifest.json"
-          version=$(jq -er .release.version "$RUNNER_TEMP/manifest.json")
-          test "$version" = "$SPACEMAN_VERSION"
-          zip=$(jq -ec '.release.targets["macos-arm64"]' "$RUNNER_TEMP/manifest.json") || {
-            echo "::error::Spaceman $version has no macos-arm64 build."
-            exit 1
-          }
-          url="${RELEASE%/release}$(printf '%s' "$zip" | jq -r .url)"
-          sha256=$(printf '%s' "$zip" | jq -r .sha256)
           mkdir -p "$RUNNER_TEMP/cask"
-          scripts/release-homebrew.sh render "$version" "$url" "$sha256" "$RUNNER_TEMP/cask/spaceman.rb"
+          scripts/release-homebrew.sh render "$SPACEMAN_VERSION" "$RUNNER_TEMP/manifest.json" "$RUNNER_TEMP/cask/spaceman.rb"
           { echo '### Casks/spaceman.rb'; echo '```ruby'; cat "$RUNNER_TEMP/cask/spaceman.rb"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Check it with brew
         env:

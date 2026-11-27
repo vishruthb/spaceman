@@ -19,6 +19,17 @@ sha256() {
   if command -v sha256sum > /dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi
 }
 
+# The macOS builds of a release, by release-service target, and the
+# architecture of each one's executables as lipo and uname name it.
+macos_targets=(macos-arm64 macos-x64)
+macos_arch() {
+  case "$1" in
+    macos-arm64) echo arm64 ;;
+    macos-x64) echo x86_64 ;;
+    *) die "Unknown macOS target '$1'." ;;
+  esac
+}
+
 # Windows runners pass D:\a\_temp style paths; Git Bash tools want /d/a/_temp.
 posix() {
   if command -v cygpath > /dev/null; then cygpath -u "$1"; else printf '%s' "$1"; fi

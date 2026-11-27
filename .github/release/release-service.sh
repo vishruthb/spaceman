@@ -7,11 +7,13 @@
 # workflow's publish jobs, which have `id-token: write` and the release
 # environment that anomalyco/release registry/spaceman.json requires.
 #
-#   release-service.sh publish <dir> <notes-url>     # upload macos-arm64 zip, then publish release
+#   release-service.sh publish <dir> <notes-url>     # upload both macOS zips, then publish release
 #   release-service.sh distribution <kind> <version> # a package manager now serves <version>
 #
-# <dir> holds Spaceman-$SPACEMAN_VERSION-macos-arm64.zip, published as target
-# macos-arm64 under the name Spaceman.zip. RELEASE is https://anoma.ly/release,
+# <dir> holds Spaceman-$SPACEMAN_VERSION-macos-arm64.zip (Apple silicon) and
+# Spaceman-$SPACEMAN_VERSION-macos-x64.zip (Intel), published as targets
+# macos-arm64 and macos-x64, each under the name Spaceman.zip (the service
+# files them by SHA-256). RELEASE is https://anoma.ly/release,
 # SPACEMAN_RELEASE_CHANNEL the channel. `publish` writes <dir>/manifest.json.
 # A rerun of the channel's current version succeeds when it is exactly these
 # files.
@@ -32,9 +34,12 @@ distributions='[
 ]'
 
 publish() {
-  local dir=$1 notes_url=$2 zip
-  zip="$dir/Spaceman-$SPACEMAN_VERSION-macos-arm64.zip"
-  [ -f "$zip" ] || die "Missing $zip."
+  local dir=$1 notes_url=$2 target zip targets=()
+  for target in "${macos_targets[@]}"; do
+    zip="$dir/Spaceman-$SPACEMAN_VERSION-$target.zip"
+    [ -f "$zip" ] || die "Missing $zip."
+    targets+=(--target "$target=$zip=Spaceman.zip")
+  done
 
   jq -n --arg channel "$SPACEMAN_RELEASE_CHANNEL" --arg version "$SPACEMAN_VERSION" --arg notes_url "$notes_url" \
     --argjson distributions "$distributions" \
@@ -42,7 +47,7 @@ publish() {
       + (if $notes_url == "" then {} else {notes_url: $notes_url} end)' > "$temporary/release.json"
   client publish --app spaceman --artifact desktop \
     --release "$temporary/release.json" --out "$dir/manifest.json" --verify-downloads \
-    --target "macos-arm64=$zip=Spaceman.zip"
+    "${targets[@]}"
 }
 
 distribution() {

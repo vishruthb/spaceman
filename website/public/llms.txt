@@ -1,14 +1,15 @@
 # Spaceman
 
-> Spaceman is a tiling window manager for macOS on Apple silicon (macOS 14 or later), version 0.3.7. Windows open side by side instead of on top of each other, across ten numbered workspaces you switch with the keyboard, with ordered rules for where apps open, native-tab continuity, durable window restoration and a local CLI.
+> Spaceman is a tiling window manager for macOS (macOS 14 or later, Apple silicon or Intel), version 0.3.7. Windows open side by side instead of on top of each other, across ten numbered workspaces you switch with the keyboard, with ordered rules for where apps open, native-tab continuity, durable window restoration and a local CLI.
 
 Spaceman uses macOS Accessibility APIs and needs no System Integrity Protection changes. It provides ten numbered workspaces (`1`–`10`) plus opt-in named workspaces (`A`–`Z`), nested weighted split layouts, drag-to-reorder and resize, and restores every hidden window on pause, quit or update. Window titles never leave memory, and it sends no telemetry.
 
 ## Install
 
-- [Download for macOS](https://anoma.ly/spaceman/download/macos-arm64): version 0.3.7, Apple silicon, macOS 14 or later; Developer ID-signed and notarized.
-- [SHA-256 checksum](https://anoma.ly/spaceman/download/macos-arm64.sha256): live SHA-256 checksum for `Spaceman.zip`.
-- Terminal: `curl -fL https://anoma.ly/spaceman/download/macos-arm64 -o /tmp/Spaceman.zip && ditto -x -k /tmp/Spaceman.zip /Applications && open /Applications/Spaceman.app`
+- [Download for Apple silicon](https://anoma.ly/spaceman/download/macos-arm64): version 0.3.7, macOS 14 or later; Developer ID-signed and notarized.
+- [Download for Intel](https://anoma.ly/spaceman/download/macos-x64): the same release for Intel Macs.
+- SHA-256 checksums: the live checksum for each `Spaceman.zip` is at its download URL plus `.sha256` ([Apple silicon](https://anoma.ly/spaceman/download/macos-arm64.sha256), [Intel](https://anoma.ly/spaceman/download/macos-x64.sha256)).
+- Terminal: `curl -fL https://anoma.ly/spaceman/download/macos-arm64 -o /tmp/Spaceman.zip && ditto -x -k /tmp/Spaceman.zip /Applications && open /Applications/Spaceman.app` (on an Intel Mac, `macos-x64` in place of `macos-arm64`; `uname -m` prints `x86_64` there)
 - Setup: a four-step tour (`Welcome` → `Give Spaceman window access` → `Your workspaces` → `Try it`) asks for Accessibility, suggests where your open windows go, and starts tiling only when you press `Arrange & start`, so your windows stay put until you say so. On macOS 27.3 and later, grant access in **System & App Protection Override** (the renamed Accessibility list) by clicking the Privacy & Security notification or the list's `+`; that list refuses dragged app tiles.
 
 ## Agents

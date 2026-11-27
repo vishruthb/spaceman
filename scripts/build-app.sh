@@ -1,11 +1,16 @@
 #!/bin/sh
 # Builds target/Spaceman.app and signs it with a Developer ID identity
-# (SPACEMAN_CODESIGN_IDENTITY, or the first one in the keychain).
+# (SPACEMAN_CODESIGN_IDENTITY, or the first one in the keychain). For a local
+# build without one, SPACEMAN_CODESIGN_IDENTITY may be - (ad hoc) or an Apple
+# Development identity; neither can be notarized or released.
 # SPACEMAN_RELEASE_UNSIGNED=1 skips signing: the Release workflow's build job
 # makes the bundle that way and its sign job signs it (.github/release/).
 # With it, SPACEMAN_RELEASE_CHANNEL (stable or dev) and SPACEMAN_RELEASE_VERSION
 # stamp the channel and version the workflow publishes this build as
 # (src/updater/stamp.rs); set both or neither.
+# SPACEMAN_BUILD_ARCH (arm64 or x86_64) builds for that architecture instead of
+# the host's: the Release workflow makes the Apple silicon and the Intel bundle
+# on one runner. The bundle is target/Spaceman.app either way.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -29,6 +34,18 @@ if [ -z "$cargo_bin" ] || ! command -v "$cargo_bin" >/dev/null 2>&1; then
   exit 1
 fi
 
+# The Rust target to cross-compile for, empty for the host's own.
+case "${SPACEMAN_BUILD_ARCH:-}" in
+  '') build_target= ;;
+  arm64) build_target=aarch64-apple-darwin ;;
+  x86_64) build_target=x86_64-apple-darwin ;;
+  *)
+    echo "SPACEMAN_BUILD_ARCH must be arm64, x86_64 or unset, not '$SPACEMAN_BUILD_ARCH'." >&2
+    exit 1
+    ;;
+esac
+release_dir="$root/target/${build_target:+$build_target/}release"
+
 case "$unsigned" in
   ''|1) ;;
   *)
@@ -46,10 +63,12 @@ if [ -z "$unsigned" ]; then
     echo "No Developer ID Application identity found; set SPACEMAN_CODESIGN_IDENTITY." >&2
     exit 1
   fi
+  # Only a Developer ID signature gets a secure timestamp: notarization needs one.
   case "$identity" in
-    "Developer ID Application:"*) ;;
+    "Developer ID Application:"*) timestamp=--timestamp ;;
+    -|"Apple Development:"*) timestamp=--timestamp=none ;;
     *)
-      echo "SPACEMAN_CODESIGN_IDENTITY must be a Developer ID Application identity, not '$identity'." >&2
+      echo "SPACEMAN_CODESIGN_IDENTITY must be a Developer ID Application or Apple Development identity, or - for ad hoc, not '$identity'." >&2
       exit 1
       ;;
   esac
@@ -88,12 +107,13 @@ else
   unset SPACEMAN_RELEASE_BUILD SPACEMAN_RELEASE_CHANNEL SPACEMAN_RELEASE_VERSION
 fi
 CARGO_TARGET_DIR="$root/target" \
-  "$cargo_bin" build --manifest-path "$root/Cargo.toml" --release --locked --workspace --bins
+  "$cargo_bin" build --manifest-path "$root/Cargo.toml" --release --locked --workspace --bins \
+  ${build_target:+--target "$build_target"}
 # A global MACOSX_DEPLOYMENT_TARGET also applies to host-side proc-macro
 # dylibs, which must remain loadable by the build host. Set the deployment
 # command only on the final app executables before they are signed.
 for executable in spaceman-agent spaceman; do
-  path="$root/target/release/$executable"
+  path="$release_dir/$executable"
   patched="$path.deployment-target"
   /usr/bin/vtool -set-build-version macos "$deployment_target" "$sdk_version" \
     -replace -output "$patched" "$path"
@@ -102,8 +122,8 @@ for executable in spaceman-agent spaceman; do
 done
 rm -rf "$bundle"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
-cp "$root/target/release/spaceman-agent" "$bundle/Contents/MacOS/spaceman-agent"
-cp "$root/target/release/spaceman" "$bundle/Contents/MacOS/spaceman"
+cp "$release_dir/spaceman-agent" "$bundle/Contents/MacOS/spaceman-agent"
+cp "$release_dir/spaceman" "$bundle/Contents/MacOS/spaceman"
 cp "$root/app/Info.plist" "$bundle/Contents/Info.plist"
 rm -rf "$icon_output"
 mkdir -p "$icon_output"
@@ -123,13 +143,15 @@ if [ -n "$unsigned" ]; then
   printf '%s\n' "$bundle"
   exit 0
 fi
-codesign --force --timestamp --options runtime --sign "$identity" \
-  "$bundle/Contents/MacOS/spaceman-agent"
-codesign --force --timestamp --options runtime --sign "$identity" \
-  "$bundle/Contents/MacOS/spaceman"
-codesign --force --timestamp --options runtime --sign "$identity" \
-  --identifier anomaly.spaceman \
-  "$bundle"
+sign() {
+  codesign --force "$timestamp" --options runtime --sign "$identity" "$@"
+}
+# The CLI first. spaceman-agent is the bundle's main executable, so signing it seals the bundle and
+# fails on unsigned nested code. On arm64 the linker's ad hoc signature hides this; x86_64 binaries
+# leave the linker unsigned.
+sign "$bundle/Contents/MacOS/spaceman"
+sign "$bundle/Contents/MacOS/spaceman-agent"
+sign --identifier anomaly.spaceman "$bundle"
 codesign --verify --deep --strict "$bundle"
 
 printf '%s\n' "$bundle"

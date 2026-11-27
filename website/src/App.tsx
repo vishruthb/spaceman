@@ -2,8 +2,8 @@ import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Download, downloadNote, HeaderDownload } from "./Download";
 import signature from "./footer-signature.svg";
-import { usePlatform } from "./platform";
-import { CHECKSUM_URL, INSTALL, RELEASE_VERSION } from "./release";
+import { useArch, usePlatform } from "./platform";
+import { checksumUrl, installCommand, RELEASE_VERSION } from "./release";
 import { Show } from "./Show";
 
 export function App() {
@@ -56,7 +56,7 @@ function Hero({ start }: { start: () => void }) {
       </div>
       <div className="flex flex-col gap-3">
         <div className="pointer-events-auto flex flex-wrap items-center gap-3">
-          <Download note={false} />
+          <Download note={false} menu="up" />
           <button
             type="button"
             onClick={start}
@@ -74,8 +74,7 @@ function Hero({ start }: { start: () => void }) {
 }
 
 function HeroNote() {
-  const p = usePlatform();
-  return <p className="h-5 text-[13px] leading-5 text-[#9a9ca3] tabular-nums">{downloadNote(p)}</p>;
+  return <p className="h-5 text-[13px] leading-5 text-[#9a9ca3] tabular-nums">{downloadNote(usePlatform(), useArch())}</p>;
 }
 
 function Product() {
@@ -134,13 +133,12 @@ function Product() {
               Free, signed and notarized. It's a preview, so turn off any other window manager first; the setup tour asks for Accessibility access.
             </p>
           </div>
-          <Download />
+          <Download align="end" />
         </div>
         <div className="flex flex-col gap-3">
           <Install />
           <p className="text-[13px] leading-5 text-[#6b6e76]">
-            Later updates arrive inside the app. Check the download against its{" "}
-            <a href={CHECKSUM_URL} className="text-[#9a9ca3] underline decoration-white/20 underline-offset-4 transition-colors hover:text-[#f3f4f6]">SHA-256</a>.
+            Later updates arrive inside the app. Check the download against its <ChecksumLink />.
           </p>
         </div>
       </section>
@@ -193,7 +191,16 @@ function Footer() {
   );
 }
 
+function ChecksumLink() {
+  return (
+    <a href={checksumUrl(useArch())} className="text-[#9a9ca3] underline decoration-white/20 underline-offset-4 transition-colors hover:text-[#f3f4f6]">
+      SHA-256
+    </a>
+  );
+}
+
 function Install() {
+  const command = installCommand(useArch());
   const [copied, setCopied] = useState(false);
   return (
     <div className="overflow-hidden rounded-2xl bg-black/40 shadow-[inset_0_0_0_1px_rgba(255,255,255,.08)]">
@@ -202,7 +209,7 @@ function Install() {
         <button
           type="button"
           onClick={() => {
-            void navigator.clipboard?.writeText(INSTALL.replace(/\\\n\s*/g, "")).then(() => {
+            void navigator.clipboard?.writeText(command.replace(/\\\n\s*/g, "")).then(() => {
               setCopied(true);
               window.setTimeout(() => setCopied(false), 1500);
             });
@@ -213,7 +220,7 @@ function Install() {
         </button>
       </div>
       <pre className="overflow-x-auto px-5 py-4 font-mono text-[13px] leading-[1.7] text-[#d4d6db]">
-        <code>{INSTALL}</code>
+        <code>{command}</code>
       </pre>
     </div>
   );

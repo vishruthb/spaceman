@@ -1,13 +1,14 @@
 // Which download the visitor can use. The prerendered page assumes an Apple silicon Mac (most visitors);
 // guess() runs before the first paint after hydration and refine() asks Chromium's client hints for the
 // chip and the macOS version. Nothing else names the chip reliably (Safari reports every Mac as Intel),
-// so without hints a Mac keeps the download. ?platform=mac|mac-intel|mac-old|windows|linux|mobile forces a state.
-import { useEffect, useLayoutEffect, useState } from "react";
+// so without hints a Mac keeps the Apple silicon download and the visitor can pick the Intel one
+// (pickArch). ?platform=mac|mac-intel|mac-old|windows|linux|mobile forces a state.
+import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
+import type { Arch } from "./release";
 
 export type Platform =
-  | { kind: "mac" }
-  | { kind: "mac-old"; version: string }
-  | { kind: "mac-intel" }
+  | { kind: "mac"; arch: Arch }
+  | { kind: "mac-old"; arch: Arch; version: string }
   | { kind: "windows" }
   | { kind: "linux" }
   | { kind: "mobile" };
@@ -24,8 +25,10 @@ const hints = () => (navigator as Navigator & { userAgentData?: HintData }).user
 
 function forced(): Platform | undefined {
   const p = new URLSearchParams(location.search).get("platform");
-  if (p === "mac-old") return { kind: "mac-old", version: "13" };
-  if (p === "mac" || p === "mac-intel" || p === "windows" || p === "linux" || p === "mobile") return { kind: p };
+  if (p === "mac") return { kind: "mac", arch: "arm64" };
+  if (p === "mac-intel") return { kind: "mac", arch: "x64" };
+  if (p === "mac-old") return { kind: "mac-old", arch: "arm64", version: "13" };
+  if (p === "windows" || p === "linux" || p === "mobile") return { kind: p };
   return undefined;
 }
 
@@ -38,7 +41,7 @@ export function guess(): Platform {
   // iPadOS asks for the desktop site
   if (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) return { kind: "mobile" };
   if (/Windows/.test(ua) || hint === "Windows") return { kind: "windows" };
-  if (/Mac OS X|Macintosh/.test(ua) || hint === "macOS") return { kind: "mac" };
+  if (/Mac OS X|Macintosh/.test(ua) || hint === "macOS") return { kind: "mac", arch: "arm64" };
   return { kind: "linux" };
 }
 
@@ -48,9 +51,10 @@ async function refine(p: Platform): Promise<Platform> {
   if (!data?.getHighEntropyValues) return p;
   try {
     const { architecture, platformVersion } = await data.getHighEntropyValues(["architecture", "platformVersion"]);
-    if (architecture === "x86") return { kind: "mac-intel" };
+    const arch = architecture === "x86" ? "x64" : "arm64";
     const major = Number(platformVersion?.split(".")[0]);
-    if (major && major < MIN_MACOS) return { kind: "mac-old", version: String(major) };
+    if (major && major < MIN_MACOS) return { kind: "mac-old", arch, version: String(major) };
+    return { kind: "mac", arch };
   } catch {
     // no hints: keep the guess
   }
@@ -60,16 +64,50 @@ async function refine(p: Platform): Promise<Platform> {
 const same = (a: Platform, b: Platform) => JSON.stringify(a) === JSON.stringify(b);
 const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
+// One store for the page: the platform, detected once however many components ask, and the chip the
+// visitor picked from the download menu.
+const ASSUMED: Platform = { kind: "mac", arch: "arm64" };
+let platform: Platform = ASSUMED;
+let picked: Arch | undefined;
+let detecting = false;
+const listeners = new Set<() => void>();
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+const emit = () => listeners.forEach((listener) => listener());
+
+function setPlatform(next: Platform) {
+  if (same(platform, next)) return;
+  platform = next;
+  emit();
+}
+
+function detect() {
+  if (detecting) return;
+  detecting = true;
+  const g = guess();
+  setPlatform(g);
+  void refine(g).then(setPlatform);
+}
+
 export function usePlatform(): Platform {
-  const [p, setP] = useState<Platform>({ kind: "mac" });
-  useIsoLayoutEffect(() => {
-    const g = guess();
-    setP((old) => (same(old, g) ? old : g));
-    let live = true;
-    void refine(g).then((r) => live && setP((old) => (same(old, r) ? old : r)));
-    return () => {
-      live = false;
-    };
-  }, []);
+  const p = useSyncExternalStore(subscribe, () => platform, () => ASSUMED);
+  useIsoLayoutEffect(detect, []);
   return p;
+}
+
+export const isMac = (p: Platform): p is Extract<Platform, { arch: Arch }> => p.kind === "mac" || p.kind === "mac-old";
+
+// The chip the downloads on the page are for: the visitor's pick, else the detected one. One pick
+// moves every button, the Terminal command and the checksum link together.
+export function useArch(): Arch {
+  const p = usePlatform();
+  const pick = useSyncExternalStore(subscribe, () => picked, () => undefined);
+  return pick ?? (isMac(p) ? p.arch : "arm64");
+}
+
+export function pickArch(arch: Arch) {
+  picked = arch;
+  emit();
 }

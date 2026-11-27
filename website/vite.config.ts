@@ -3,7 +3,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { parseTargetString, renderBounceHtml, resolveBounceRoute } from "./src/deepLinks.ts";
-import { DOWNLOAD_URL, RELEASE_VERSION, SITE_URL } from "./src/release.ts";
+import { downloadUrl, RELEASE_VERSION, SITE_URL } from "./src/release.ts";
 
 // The agent files that come from elsewhere: the JSON-LD, from the release the page offers, and
 // /skill.md, the repository's setup skill as it is.
@@ -17,9 +17,10 @@ function forAgents(): Plugin {
     url: SITE_URL,
     image: `${SITE_URL}og-image.png`,
     applicationCategory: "UtilitiesApplication",
-    operatingSystem: "macOS 14 or later (Apple silicon)",
+    operatingSystem: "macOS 14 or later (Apple silicon or Intel)",
     softwareVersion: RELEASE_VERSION,
-    downloadUrl: DOWNLOAD_URL,
+    // one URL here: the Apple silicon build, as most Macs are
+    downloadUrl: downloadUrl("arm64"),
     offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
     author: { "@type": "Person", name: "Kit Langton" },
     publisher: { "@type": "Organization", name: "Anomaly", url: "https://anoma.ly" },

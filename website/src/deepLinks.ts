@@ -6,7 +6,7 @@
 // - website/scripts/prerender.mjs (static HTML pages emitted into dist/)
 // - website/vite.config.ts (local dev server middleware)
 
-import { DOWNLOAD_URL, MIN_MACOS_LABEL, RELEASE_VERSION, SITE_URL } from "./release.ts";
+import { MIN_MACOS_LABEL, RELEASE_VERSION, SITE_URL } from "./release.ts";
 
 export type DemoKind =
   | "scrolling-strip"
@@ -930,13 +930,13 @@ export function renderBounceHtml(
         <div class="uri" id="bounce-uri">${schemeUrl}</div>
         <div class="actions">
           <a class="btn btn-primary" id="bounce-open" href="${schemeUrl}">Open in Spaceman</a>
-          <a class="btn btn-secondary" href="${escapeHtml(DOWNLOAD_URL)}">
+          <a class="btn btn-secondary" href="${escapeHtml(SITE_URL)}#download">
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 1.75v7.5M3.75 6.25 7 9.5l3.25-3.25M2.25 12.25h9.5" /></svg>
             Download Spaceman
           </a>
         </div>
         <p class="footnote">
-          ${escapeHtml(MIN_MACOS_LABEL)} · Apple silicon. Deep links only open Settings and highlight this section — they never modify your configuration.
+          ${escapeHtml(MIN_MACOS_LABEL)} · Apple silicon or Intel. Deep links only open Settings and highlight this section — they never modify your configuration.
         </p>
       </section>
     </main>
@@ -1026,7 +1026,7 @@ export function renderBounceHtml(
             if (statusText) statusText.textContent = "Not installed yet? Download below, or click Open in Spaceman.";
           }, 1800);
         } else if (statusText) {
-          statusText.textContent = "Spaceman runs on macOS (Apple silicon)";
+          statusText.textContent = "Spaceman runs on macOS";
         }
       })();
     </script>

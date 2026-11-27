@@ -5,9 +5,10 @@ description: Install, configure, verify, troubleshoot, or uninstall the Spaceman
 
 # Spaceman Setup
 
-Spaceman is an experimental native macOS tiling window manager for Apple silicon. Version 0.3.7 is
-signed by Anomaly (`anomaly.spaceman`), notarized, and distributed outside the Mac App Store. The
-preview declares macOS 14.0 as its minimum; compatibility is not yet broadly qualified.
+Spaceman is an experimental native macOS tiling window manager for Apple silicon and Intel Macs.
+Version 0.3.7 is signed by Anomaly (`anomaly.spaceman`), notarized, and distributed outside the Mac
+App Store. The preview declares macOS 14.0 as its minimum; compatibility is not yet broadly
+qualified.
 
 ## Install
 
@@ -26,8 +27,10 @@ if [[ -e "/Applications/Spaceman.app" ]]; then
   echo "Spaceman is already installed; upgrade through Spaceman Settings." >&2
   exit 1
 fi
-curl -fL "https://anoma.ly/spaceman/download/macos-arm64" -o Spaceman.zip
-curl -fL "https://anoma.ly/spaceman/download/macos-arm64.sha256" -o Spaceman.zip.sha256
+target="macos-arm64"
+if [[ "$(uname -m)" == "x86_64" ]]; then target="macos-x64"; fi
+curl -fL "https://anoma.ly/spaceman/download/$target" -o Spaceman.zip
+curl -fL "https://anoma.ly/spaceman/download/$target.sha256" -o Spaceman.zip.sha256
 shasum -a 256 -c Spaceman.zip.sha256
 ditto -x -k Spaceman.zip .
 mv Spaceman.app "/Applications/"

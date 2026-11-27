@@ -19,7 +19,8 @@ docs/features/
 
 Baseline: `dev` at 0.3.5 (`0d1b39f`). Everything below except named workspaces and
 secondary-display workspaces ships in the notarized preview at
-<https://anoma.ly/spaceman/download/macos-arm64> and in source builds.
+<https://anoma.ly/spaceman/download/macos-arm64> (Apple silicon) and
+<https://anoma.ly/spaceman/download/macos-x64> (Intel) and in source builds.
 
 | Surface | Status |
 | --- | --- |

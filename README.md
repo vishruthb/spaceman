@@ -5,7 +5,7 @@ native window, including a selected Ghostty native tab, can change physical Acce
 without creating a new tile. Spaceman keeps the logical slot and replaces its physical binding when
 the evidence is unambiguous.
 
-[Website](https://anoma.ly/spaceman) · [Download for Apple silicon](https://anoma.ly/spaceman/download/macos-arm64)
+[Website](https://anoma.ly/spaceman) · [Download for Apple silicon](https://anoma.ly/spaceman/download/macos-arm64) · [Download for Intel](https://anoma.ly/spaceman/download/macos-x64)
 
 > [!WARNING]
 > Disable AeroSpace, yabai, Amethyst, and every other window manager before first opening Spaceman
@@ -47,11 +47,13 @@ SIP change. Read [Security and privacy](docs/security-and-privacy.md),
 
 ## Install Preview
 
-The current preview is a Developer ID-signed, notarized arm64 build for Apple silicon Macs. It remains
-experimental; read [Known limitations](docs/limitations.md) before installing it.
+The current preview is Developer ID-signed and notarized, with one build for Apple silicon Macs
+(`macos-arm64`) and one for Intel Macs (`macos-x64`). It remains experimental, and the Intel build has
+seen less testing; read [Known limitations](docs/limitations.md) before installing it.
 
 1. Disable every other window manager. For AeroSpace: `aerospace enable off`.
-2. Download, install and open the latest build:
+2. Download, install and open the latest build (on an Intel Mac, where `uname -m` prints `x86_64`,
+   use `macos-x64` in place of `macos-arm64`):
 
    ```sh
    curl -fL https://anoma.ly/spaceman/download/macos-arm64 -o /tmp/Spaceman.zip \
@@ -63,7 +65,9 @@ experimental; read [Known limitations](docs/limitations.md) before installing it
 
 To check the download first, get
 [Spaceman for Apple silicon](https://anoma.ly/spaceman/download/macos-arm64)
-and its [SHA-256 checksum](https://anoma.ly/spaceman/download/macos-arm64.sha256),
+and its [SHA-256 checksum](https://anoma.ly/spaceman/download/macos-arm64.sha256), or
+[Spaceman for Intel](https://anoma.ly/spaceman/download/macos-x64)
+and its [SHA-256 checksum](https://anoma.ly/spaceman/download/macos-x64.sha256),
 run `shasum -a 256 -c Spaceman.zip.sha256`, then unzip it and move `Spaceman.app`
 to `/Applications`.
 
@@ -77,10 +81,13 @@ window has returned before replacing its bundle.
 
 ## Install From Source
 
-Source builds are distinct from the notarized preview artifact and require your own `Developer ID
-Application` signing identity.
+Source builds are distinct from the notarized preview artifact and are signed with your own
+`Developer ID Application` identity. Without one, `SPACEMAN_CODESIGN_IDENTITY=-` signs ad hoc and an
+`Apple Development: ...` identity also works; macOS asks for Accessibility access again after every
+ad hoc rebuild, because that grant follows the signature.
 
-Requirements: macOS, Xcode command-line tools, Rust 1.100.0, and a Developer ID Application identity.
+Requirements: macOS on Apple silicon or Intel, Xcode command-line tools, Rust 1.100.0, and a signing
+identity as above.
 
 From an existing repository checkout, first disable every other window manager, then run:
 
@@ -243,9 +250,9 @@ Follow [Recovery](docs/recovery.md) for stuck or crashed processes and safe unin
 
 ## Status
 
-Public experimental preview. The arm64 artifact is signed, notarized, stapled, checksummed, and served
+Public experimental preview. The arm64 and x86_64 artifacts are signed, notarized, stapled, checksummed, and served
 through Anomaly's release service, which the app's own updater checks. Broad release readiness is not proven: minimum-OS runtime validation,
-clean-machine install/upgrade/recovery/uninstall qualification, wider architecture support, and a
+clean-machine install/upgrade/recovery/uninstall qualification, validation on Intel hardware, and a
 concise product demo remain outstanding.
 
 ## Contributing

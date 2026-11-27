@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# sign-macos.sh <unsigned Spaceman.app zip> <out dir>: signs Spaceman.app
-# inside-out with the Developer ID identity (hardened runtime, secure
-# timestamp): both executables, then the bundle. Notarizes and staples it, and
-# writes Spaceman-<version>-macos-arm64.zip (root Spaceman.app) with its
-# .sha256. The app is data here: it is never launched.
+# sign-macos.sh <target> <unsigned Spaceman.app zip> <out dir>: signs
+# Spaceman.app inside-out with the Developer ID identity (hardened runtime,
+# secure timestamp): both executables, then the bundle. Notarizes and staples
+# it, and writes Spaceman-<version>-<target>.zip (root Spaceman.app) with its
+# .sha256. <target> is macos-arm64 (Apple silicon) or macos-x64 (Intel), and
+# both executables must be that architecture. The app is data here: it is
+# never launched.
 #
 # Environment: SPACEMAN_VERSION (the release's version),
 # SPACEMAN_BUNDLE_VERSION (Cargo.toml's, which the bundle carries),
@@ -11,12 +13,14 @@
 # SPACEMAN_NOTARY_KEY_ID, SPACEMAN_NOTARY_ISSUER (macos-credentials.sh).
 . "$(dirname "$0")/lib.sh"
 
-input=$1
-out=$2
+target=$1
+input=$2
+out=$3
+arch=$(macos_arch "$target")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$out"
-name="Spaceman-$SPACEMAN_VERSION-macos-arm64.zip"
+name="Spaceman-$SPACEMAN_VERSION-$target.zip"
 
 /usr/bin/ditto -x -k "$input" "$work/unpacked"
 app="$work/unpacked/Spaceman.app"
@@ -35,15 +39,17 @@ expected=$(printf '%s\n' Contents/MacOS/spaceman Contents/MacOS/spaceman-agent |
 found=$(cd "$app" && find . -type f -exec sh -c 'file -b "$1" | grep -q Mach-O && printf "%s\n" "${1#./}"' _ {} \; | LC_ALL=C sort)
 [ "$found" = "$expected" ] || die "Unexpected code in Spaceman.app: $(echo "$found" | tr '\n' ' ')"
 for executable in spaceman spaceman-agent; do
-  [ "$(lipo -archs "$app/Contents/MacOS/$executable")" = arm64 ] || die "$executable is not an arm64 binary."
+  [ "$(lipo -archs "$app/Contents/MacOS/$executable")" = "$arch" ] || die "$executable is not an $arch binary."
 done
 
 sign() {
   codesign --force --timestamp --options runtime --keychain "$SPACEMAN_KEYCHAIN" \
     --sign "$SPACEMAN_SIGNING_IDENTITY" "$@"
 }
-sign "$app/Contents/MacOS/spaceman-agent"
+# The CLI first: signing spaceman-agent, the bundle's main executable, seals
+# the bundle, which fails on unsigned nested code (scripts/build-app.sh).
 sign "$app/Contents/MacOS/spaceman"
+sign "$app/Contents/MacOS/spaceman-agent"
 sign --identifier anomaly.spaceman "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 

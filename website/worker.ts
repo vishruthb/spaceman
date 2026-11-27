@@ -2,6 +2,7 @@
 // paths like /spacemanx, which aren't ours. /spaceman redirects to /spaceman/ so the page's
 // relative asset URLs resolve under it.
 import { parseTargetString, renderBounceHtml, resolveBounceRoute } from "./src/deepLinks.ts"
+import { ARCHS } from "./src/release.ts"
 
 const BASE = "/spaceman"
 const RELEASE_SERVICE = "https://anoma.ly/release"
@@ -93,58 +94,54 @@ function secure(headers: Headers) {
   headers.set("Referrer-Policy", "strict-origin-when-cross-origin")
 }
 
-// Redirects /spaceman/download/macos-arm64 to the Anomaly release service's stable alias (or dev
-// until a stable release is published), and serves its live SHA-256 at .../macos-arm64.sha256.
+function text(body: string, status: number, method = "GET"): Response {
+  const headers = new Headers({ "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" })
+  secure(headers)
+  return new Response(method === "HEAD" ? null : body, { status, headers })
+}
+
+async function manifestOf(channel: "stable" | "dev"): Promise<ReleaseManifest | undefined> {
+  try {
+    const res = await fetch(`${RELEASE_SERVICE}/spaceman/desktop/${channel}.json`, {
+      headers: { "User-Agent": "spaceman-site" },
+      cache: "no-store",
+    })
+    if (res.ok) return (await res.json()) as ReleaseManifest
+  } catch {
+    // The caller falls back to dev or answers 502.
+  }
+  return undefined
+}
+
+// The builds the release service publishes, one per chip.
+const TARGETS = Object.keys(ARCHS).map((arch) => `macos-${arch}`)
+
+// Redirects /spaceman/download/<target> to the Anomaly release service's stable alias (or dev until
+// a stable release is published), and serves its live SHA-256 at .../<target>.sha256. A release
+// without that target (a stable one from before the Intel build) is a 404 here, not a redirect to one.
 async function download(request: Request, rest: string): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } })
   }
   const dev = rest.startsWith("dev/")
-  const target = dev ? rest.slice("dev/".length) : rest
-  const isSha = target === "macos-arm64.sha256"
-  if (target !== "macos-arm64" && !isSha) return new Response("Not found", { status: 404 })
+  const name = dev ? rest.slice("dev/".length) : rest
+  const isSha = name.endsWith(".sha256")
+  const target = isSha ? name.slice(0, -".sha256".length) : name
+  if (!TARGETS.includes(target)) return new Response("Not found", { status: 404 })
 
-  let channel: "stable" | "dev" = "dev"
-  let manifest: ReleaseManifest | undefined
-  if (!dev) {
-    try {
-      const res = await fetch(`${RELEASE_SERVICE}/spaceman/desktop/stable.json`, {
-        headers: { "User-Agent": "spaceman-site" },
-        cache: "no-store",
-      })
-      if (res.ok) {
-        channel = "stable"
-        if (isSha) manifest = (await res.json()) as ReleaseManifest
-      }
-    } catch {
-      // Fall through to dev or error visibly below.
-    }
+  let channel: "stable" | "dev" = "stable"
+  let manifest = dev ? undefined : await manifestOf("stable")
+  if (!manifest) {
+    channel = "dev"
+    manifest = await manifestOf("dev")
   }
-
-  if (isSha) {
-    if (!manifest) {
-      const res = await fetch(`${RELEASE_SERVICE}/spaceman/desktop/${channel}.json`, {
-        headers: { "User-Agent": "spaceman-site" },
-        cache: "no-store",
-      })
-      if (!res.ok) return new Response("Release checksum unavailable", { status: 502 })
-      manifest = (await res.json()) as ReleaseManifest
-    }
-    const sha = manifest.release?.targets?.["macos-arm64"]?.sha256
-    if (!sha) return new Response("Checksum not found", { status: 404 })
-    const headers = new Headers({
-      "Content-Type": "text/plain; charset=utf-8",
-      "Cache-Control": "no-store",
-    })
-    secure(headers)
-    return new Response(request.method === "HEAD" ? null : `${sha}  Spaceman.zip\n`, {
-      status: 200,
-      headers,
-    })
-  }
+  if (!manifest) return text("Release unavailable\n", 502, request.method)
+  const sha = manifest.release?.targets?.[target]?.sha256
+  if (!sha) return text(`The ${channel} release has no ${target} build.\n`, 404, request.method)
+  if (isSha) return text(`${sha}  Spaceman.zip\n`, 200, request.method)
 
   const headers = new Headers({
-    Location: `${RELEASE_SERVICE}/spaceman/desktop/${channel}/macos-arm64`,
+    Location: `${RELEASE_SERVICE}/spaceman/desktop/${channel}/${target}`,
     "Cache-Control": "no-store",
   })
   secure(headers)

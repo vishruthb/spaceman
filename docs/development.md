@@ -20,7 +20,7 @@ app on `dev`.
 ## Verify
 
 ```sh
-scripts/check            # fmt, release metadata, clippy, tests, audit, CA roots, replay, config, website
+scripts/check            # fmt, release metadata, clippy, other-arch check, tests, audit, CA roots, replay, config, website
 scripts/check --no-web   # the same without the website
 ```
 

@@ -2,8 +2,9 @@
 //! (`https://anoma.ly/release/spaceman/desktop/<channel>.json`). A worker thread
 //! checks the channel 10 seconds after launch, then hourly (every 15 minutes on
 //! the dev channel) or on "Check for Updates". When the channel's current
-//! release isn't the running build it downloads the zip from the release
-//! service's own `files/`, checks its size and SHA-256 against the manifest,
+//! release isn't the running build it downloads its architecture's zip
+//! (`macos-arm64` or `macos-x64`) from the release service's own `files/`,
+//! checks its size and SHA-256 against the manifest,
 //! unpacks it beside the installed bundle and checks its code signature
 //! (`bundle`). The update then waits for Install & restart, which restores every
 //! parked window first (`ExitIntent::Update`) and only then swaps the bundles.
@@ -43,7 +44,11 @@ use protocol::{Decision, Install, Reason, Target};
 
 const APP: &str = "spaceman";
 const ARTIFACT: &str = "desktop";
+/// The release target this build updates to: its own architecture's.
+#[cfg(target_arch = "aarch64")]
 const TARGET: &str = "macos-arm64";
+#[cfg(target_arch = "x86_64")]
+const TARGET: &str = "macos-x64";
 const ORIGIN: &str = "https://anoma.ly/release";
 /// Every download must come from the release service's own files.
 const FILES: &str = "https://anoma.ly/release/spaceman/files/";

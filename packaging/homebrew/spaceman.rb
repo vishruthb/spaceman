@@ -1,8 +1,17 @@
 cask "spaceman" do
   version "@VERSION@"
-  sha256 "@SHA256@"
 
-  url "@URL@"
+  on_arm do
+    sha256 "@SHA256_ARM64@"
+
+    url "@URL_ARM64@"
+  end
+  on_intel do
+    sha256 "@SHA256_X64@"
+
+    url "@URL_X64@"
+  end
+
   name "Spaceman"
   desc "Tiling window manager with stable logical windows"
   homepage "https://anoma.ly/spaceman/"
@@ -15,7 +24,6 @@ cask "spaceman" do
   end
 
   auto_updates true
-  depends_on arch: :arm64
   depends_on macos: :sonoma
 
   app "Spaceman.app"
